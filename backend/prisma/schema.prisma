@@ -1,0 +1,239 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  it_officer
+  dept_manager
+  employee
+}
+
+enum DeviceType {
+  laptop
+  desktop
+  monitor
+  printer
+  tablet
+  mobile
+  router
+  projector
+  scanner
+  other
+}
+
+enum DeviceStatus {
+  available
+  assigned
+  under_maintenance
+  lost
+  damaged
+  retired
+}
+
+enum DeviceCondition {
+  new
+  excellent
+  good
+  fair
+  damaged
+  under_repair
+  lost
+  retired
+}
+
+enum MaintenanceType {
+  preventive
+  corrective
+  upgrade
+  inspection
+}
+
+enum MaintenanceStatus {
+  scheduled
+  in_progress
+  completed
+  cancelled
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         UserRole  @default(employee)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  employee     Employee?
+  auditLogs    AuditLog[]
+  issuingOfficerAssignments DeviceAssignment[] @relation("IssuingOfficer")
+  receivingOfficerReturns DeviceReturn[] @relation("ReceivingOfficer")
+  conditionChanges DeviceCondition[]
+
+  @@map("users")
+}
+
+model Department {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  name        String
+  description String?
+  managerId   String?   @map("manager_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  manager     Employee? @relation("DepartmentManager")
+  employees   Employee[]
+  devices     Device[]
+
+  @@map("departments")
+}
+
+model Employee {
+  id           String    @id @default(uuid())
+  userId       String?   @unique @map("user_id")
+  employeeId   String    @unique @map("employee_id")
+  fullName     String    @map("full_name")
+  departmentId String?   @map("department_id")
+  jobTitle     String?   @map("job_title")
+  email        String?
+  phone        String?
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user         User?     @relation(fields: [userId], references: [id])
+  department   Department? @relation(fields: [departmentId], references: [id])
+  managedDepartment Department? @relation("DepartmentManager")
+  assignments  DeviceAssignment[]
+  returns      DeviceReturn[]
+
+  @@map("employees")
+}
+
+model Device {
+  id                   String          @id @default(uuid())
+  assetId              String          @unique @map("asset_id")
+  name                 String
+  type                 DeviceType
+  brand                String?
+  model                String?
+  serialNumber         String?         @unique @map("serial_number")
+  purchaseDate         DateTime?       @map("purchase_date")
+  purchaseCost         Decimal?        @map("purchase_cost")
+  warrantyExpiryDate   DateTime?       @map("warranty_expiry_date")
+  status               DeviceStatus    @default(available)
+  condition            DeviceCondition @default(new)
+  location             String?
+  imageUrl             String?         @map("image_url")
+  documentUrl          String?         @map("document_url")
+  departmentId         String?         @map("department_id")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+
+  department           Department?     @relation(fields: [departmentId], references: [id])
+  assignments          DeviceAssignment[]
+  conditions           DeviceCondition[]
+  maintenanceRecords   MaintenanceRecord[]
+  auditLogs            AuditLog[]
+
+  @@map("devices")
+}
+
+model DeviceAssignment {
+  id                  String   @id @default(uuid())
+  deviceId            String   @map("device_id")
+  employeeId          String   @map("employee_id")
+  conditionBefore     String   @map("condition_before")
+  issuedDate          DateTime @map("issued_date")
+  issuedTime          String   @map("issued_time")
+  expectedReturnDate  DateTime? @map("expected_return_date")
+  issuingOfficerId    String?  @map("issuing_officer_id")
+  notes               String?
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  device              Device   @relation(fields: [deviceId], references: [id])
+  employee            Employee @relation(fields: [employeeId], references: [id])
+  issuingOfficer      User?    @relation("IssuingOfficer", fields: [issuingOfficerId], references: [id])
+  returns             DeviceReturn[]
+
+  @@unique([deviceId, isActive])
+  @@map("device_assignments")
+}
+
+model DeviceReturn {
+  id                   String   @id @default(uuid())
+  assignmentId         String   @map("assignment_id")
+  returnDate           DateTime @map("return_date")
+  returnTime           String   @map("return_time")
+  conditionAfter       String   @map("condition_after")
+  receivingOfficerId   String?  @map("receiving_officer_id")
+  remarks              String?
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  assignment           DeviceAssignment @relation(fields: [assignmentId], references: [id])
+  receivingOfficer     User?    @relation("ReceivingOfficer", fields: [receivingOfficerId], references: [id])
+
+  @@map("device_returns")
+}
+
+model DeviceCondition {
+  id           String   @id @default(uuid())
+  deviceId     String   @map("device_id")
+  condition    String
+  notes        String?
+  changedById  String?  @map("changed_by_id")
+  changedAt    DateTime @default(now()) @map("changed_at")
+
+  device       Device   @relation(fields: [deviceId], references: [id])
+  changedBy    User?    @relation(fields: [changedById], references: [id])
+
+  @@map("device_conditions")
+}
+
+model MaintenanceRecord {
+  id          String           @id @default(uuid())
+  deviceId    String           @map("device_id")
+  type        MaintenanceType
+  description String
+  startDate   DateTime?        @map("start_date")
+  endDate     DateTime?        @map("end_date")
+  cost        Decimal?
+  technician  String?
+  status      MaintenanceStatus @default(scheduled)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  device      Device           @relation(fields: [deviceId], references: [id])
+
+  @@map("maintenance_records")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  oldValue   Json?
+  newValue   Json?
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user       User?    @relation(fields: [userId], references: [id])
+  device     Device?  @relation(fields: [entityId], references: [id])
+
+  @@map("audit_logs")
+}
